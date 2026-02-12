@@ -1,0 +1,31 @@
+app/api/samples/process/route.ts
+  3baead7dde036db5 4,57,60-64
+app/api/samples/generate/route.ts
+  3baead7dde036db5 4-5,8,42,127-130,136,140,142,144-147
+lib/audio/pcm.ts
+  3baead7dde036db5 4,6-50,84-85,88-97,99,103-104,106-107,109-123,125-126,128-138,141,144,147,149-150,152-153,156,166-187,189-192,194-196,198-203,206-219
+app/components/SampleGenerator.tsx
+  3baead7dde036db5 60-63,118,241-256,411,416,418-422,427-436,438,442,445,457,460,473,488,599,610,615,624-636,638,642,645,657,669
+README.md
+  3baead7dde036db5 1,3-6,8,10-14,20,22,24-28,30,32,34-37,39,41-44,46,48,50-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.2",
+  "base_commit_sha": "f169cb5ef4be7b8c1ba818aa187c421fc089466f",
+  "prompts": {
+    "3baead7dde036db5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019c526a-b08f-7801-a72a-05ce62b6764f",
+        "model": "gpt-5.3-codex"
+      },
+      "human_author": "arthtyagi <arthtyagi7@icloud.com>",
+      "messages": [],
+      "total_additions": 283,
+      "total_deletions": 110,
+      "accepted_lines": 280,
+      "overriden_lines": 0
+    }
+  }
+}
