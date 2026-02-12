@@ -45,6 +45,32 @@ All loop math is centralized in `lib/audio/pcm.ts`:
 
 This prevents the old drift where each loop iteration was shorter by `fadeFrames`.
 
+## BPM and Duration Verification
+
+For 4/4 loops, expected duration is:
+
+`duration_seconds = bars * 4 * (60 / bpm)`
+
+Example:
+- 24 bars @ 120 BPM = 48.000 s
+- 24 bars @ 90 BPM = 64.000 s
+
+If you import a 48s loop and your DAW shows 64s at 120 BPM, the clip is being
+time-stretched/warped on import (or interpreted with a different source BPM).
+
+Quick verification:
+
+```bash
+ffprobe -v error -show_entries stream=sample_rate,channels,duration \
+  -of default=noprint_wrappers=1:nokey=0 /path/to/file.wav
+```
+
+Generation responses also include timing headers:
+- `X-Loop-Target-BPM`
+- `X-Loop-Target-Bars`
+- `X-Loop-Target-Duration-Seconds`
+- `X-Loop-BPM-Source`
+
 ## Local Checks
 
 ```bash

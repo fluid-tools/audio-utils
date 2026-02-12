@@ -27,12 +27,35 @@ type GenerateSampleRequest = {
   };
 };
 
-function getSuggestedBpm(payload: GenerateSampleRequest): number | undefined {
-  const value = payload.enhancement?.suggested_bpm ?? payload.bpm;
+type ResolvedBpm = {
+  value?: number;
+  source?: "bpm" | "enhancement";
+  mismatch: boolean;
+};
+
+function getPositiveNumber(value: number | undefined): number | undefined {
   if (value === undefined || value <= 0) {
     return undefined;
   }
   return value;
+}
+
+function resolveTargetBpm(payload: GenerateSampleRequest): ResolvedBpm {
+  const requestedBpm = getPositiveNumber(payload.bpm);
+  const enhancedBpm = getPositiveNumber(payload.enhancement?.suggested_bpm);
+  const mismatch =
+    requestedBpm !== undefined &&
+    enhancedBpm !== undefined &&
+    Math.abs(requestedBpm - enhancedBpm) > 1e-6;
+
+  if (requestedBpm !== undefined) {
+    return { value: requestedBpm, source: "bpm", mismatch };
+  }
+  if (enhancedBpm !== undefined) {
+    return { value: enhancedBpm, source: "enhancement", mismatch: false };
+  }
+
+  return { mismatch: false };
 }
 
 function barDurationMs(bars: number, bpm: number): number {
@@ -91,7 +114,8 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const durationBars = payload.duration_bars;
-  const suggestedBpm = getSuggestedBpm(payload);
+  const targetBpm = resolveTargetBpm(payload);
+  const suggestedBpm = targetBpm.value;
   const hasBarTiming =
     durationBars !== undefined &&
     durationBars > 0 &&
@@ -163,12 +187,24 @@ export async function POST(request: Request): Promise<Response> {
     SAMPLE_RATE
   );
   const wavBytes = Buffer.concat([wavHeader, processedPcm]);
+  const headers = new Headers({
+    "Content-Type": "audio/wav",
+    "Cache-Control": "no-store",
+  });
+
+  if (hasBarTiming) {
+    const targetDurationSec = barDurationMs(durationBars, suggestedBpm) / 1000;
+    headers.set("X-Loop-Target-BPM", String(suggestedBpm));
+    headers.set("X-Loop-Target-Bars", String(durationBars));
+    headers.set("X-Loop-Target-Duration-Seconds", targetDurationSec.toFixed(6));
+    headers.set("X-Loop-BPM-Source", targetBpm.source ?? "unknown");
+    if (targetBpm.mismatch) {
+      headers.set("X-Loop-BPM-Mismatch", "true");
+    }
+  }
 
   return new Response(new Uint8Array(wavBytes), {
     status: 200,
-    headers: {
-      "Content-Type": "audio/wav",
-      "Cache-Control": "no-store",
-    },
+    headers,
   });
 }

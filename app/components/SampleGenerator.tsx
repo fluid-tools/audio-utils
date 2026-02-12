@@ -13,6 +13,14 @@ type FormState = {
   durationSeconds: string;
 };
 
+type GenerationTimingMeta = {
+  bpm: number;
+  bars: number;
+  durationSeconds: number;
+  bpmSource: "bpm" | "enhancement" | "unknown";
+  bpmMismatch: boolean;
+};
+
 const INITIAL_STATE: FormState = {
   mode: "music",
   prompt: "uplifting house groove",
@@ -24,7 +32,7 @@ const INITIAL_STATE: FormState = {
 
 const SAMPLE_RATE = 44_100;
 const BYTES_PER_SAMPLE = 2;
-const MIN_MUSIC_LENGTH_MS = 10_000;
+const MIN_MUSIC_LENGTH_MS = 3_000;
 const OVER_GEN_BARS = 2;
 const SKIP_INTRO_SEC = 1.0;
 const CROSSFADE_MS = 40;
@@ -77,6 +85,9 @@ export default function SampleGenerator() {
   const [error, setError] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [generationMeta, setGenerationMeta] = useState<GenerationTimingMeta | null>(
+    null
+  );
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [processError, setProcessError] = useState<string | null>(null);
@@ -150,6 +161,7 @@ export default function SampleGenerator() {
       });
 
       if (!response.ok) {
+        setGenerationMeta(null);
         const json = (await response.json().catch(() => null)) as {
           error?: string;
         } | null;
@@ -159,6 +171,35 @@ export default function SampleGenerator() {
 
       const contentType = response.headers.get("Content-Type");
       const format = getFormatFromContentType(contentType);
+      const targetBpm = Number(response.headers.get("X-Loop-Target-BPM"));
+      const targetBars = Number(response.headers.get("X-Loop-Target-Bars"));
+      const targetDurationSeconds = Number(
+        response.headers.get("X-Loop-Target-Duration-Seconds")
+      );
+      const bpmSourceHeader =
+        response.headers.get("X-Loop-BPM-Source") ?? "unknown";
+      const bpmSource: GenerationTimingMeta["bpmSource"] =
+        bpmSourceHeader === "bpm" || bpmSourceHeader === "enhancement"
+          ? bpmSourceHeader
+          : "unknown";
+      const bpmMismatch = response.headers.get("X-Loop-BPM-Mismatch") === "true";
+
+      if (
+        Number.isFinite(targetBpm) &&
+        Number.isFinite(targetBars) &&
+        Number.isFinite(targetDurationSeconds)
+      ) {
+        setGenerationMeta({
+          bpm: targetBpm,
+          bars: targetBars,
+          durationSeconds: targetDurationSeconds,
+          bpmSource,
+          bpmMismatch,
+        });
+      } else {
+        setGenerationMeta(null);
+      }
+
       const blob = await response.blob();
       const file = new File([blob], `generated-sample.${format.extension}`, {
         type: format.mimeType,
@@ -171,6 +212,7 @@ export default function SampleGenerator() {
       });
       setFileName(file.name);
     } catch (caught) {
+      setGenerationMeta(null);
       setError(caught instanceof Error ? caught.message : "Unexpected error");
     } finally {
       setIsLoading(false);
@@ -485,8 +527,8 @@ export default function SampleGenerator() {
                   Set both bars and BPM to enable bar-aligned trim + crossfade.
                 </p>
                 <p className="mt-1">
-                  Without them, ElevenLabs returns ~10s of audio, wrapped as WAV
-                  with no trimming or crossfade applied.
+                  Without them, ElevenLabs returns ~3s of audio (API minimum),
+                  wrapped as WAV with no trimming or crossfade applied.
                 </p>
               </div>
             )}
@@ -509,6 +551,23 @@ export default function SampleGenerator() {
         {audioUrl ? (
           <>
             <audio controls src={audioUrl} loop className="w-full" />
+            {generationMeta ? (
+              <div className={wellCls}>
+                <p>
+                  Target loop:{" "}
+                  <span className="text-foreground font-medium">
+                    {generationMeta.bars} bars @ {generationMeta.bpm} BPM
+                  </span>{" "}
+                  ({generationMeta.durationSeconds.toFixed(3)}s)
+                </p>
+                <p className="text-zinc-400 dark:text-zinc-500">
+                  {`BPM source: ${generationMeta.bpmSource}`}
+                  {generationMeta.bpmMismatch
+                    ? " (enhancement BPM differed; request BPM was used)"
+                    : ""}
+                </p>
+              </div>
+            ) : null}
             {fileName ? (
               <a
                 href={audioUrl}
