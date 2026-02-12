@@ -1,0 +1,172 @@
+import { ElevenLabsClient } from "@/lib/elevenlabs/client";
+import {
+  applyCrossfade,
+  buildWavHeader,
+  detectChannels,
+  extractMiddle,
+  trimToBarLength,
+} from "@/lib/audio/pcm";
+
+const SAMPLE_RATE = 44_100;
+const CROSSFADE_MS = 40;
+const OVER_GEN_BARS = 2;
+const SKIP_INTRO_SEC = 1.0;
+
+type GenerateSampleRequest = {
+  mode?: "music" | "sfx";
+  prompt: string;
+  duration_bars?: number;
+  music_length_ms?: number;
+  duration_seconds?: number;
+  one_shot?: boolean;
+  bpm?: number;
+  enhancement?: {
+    suggested_bpm?: number;
+  };
+};
+
+function getSuggestedBpm(payload: GenerateSampleRequest): number | undefined {
+  const value = payload.enhancement?.suggested_bpm ?? payload.bpm;
+  if (value === undefined || value <= 0) {
+    return undefined;
+  }
+  return value;
+}
+
+function barDurationMs(bars: number, bpm: number): number {
+  return bars * 4 * (60 / bpm) * 1000;
+}
+
+function barDurationFrames(bars: number, bpm: number): number {
+  return Math.round(bars * 4 * (60 / bpm) * SAMPLE_RATE);
+}
+
+function jsonError(message: string, status: number): Response {
+  return Response.json({ error: message }, { status });
+}
+
+export const runtime = "nodejs";
+
+export async function POST(request: Request): Promise<Response> {
+  const apiKey = process.env.ELEVENLABS_API_KEY;
+  if (!apiKey) {
+    return jsonError("Missing ELEVENLABS_API_KEY", 500);
+  }
+
+  let payload: GenerateSampleRequest;
+  try {
+    payload = (await request.json()) as GenerateSampleRequest;
+  } catch {
+    return jsonError("Invalid JSON body", 400);
+  }
+
+  if (!payload.prompt?.trim()) {
+    return jsonError("prompt is required", 400);
+  }
+
+  const mode = payload.mode ?? "music";
+  const client = new ElevenLabsClient({ apiKey });
+
+  if (mode === "sfx") {
+    const sfxResponse = await client.generateSoundEffect({
+      prompt: payload.prompt,
+      duration_seconds: payload.duration_seconds,
+    });
+
+    if (!sfxResponse.ok) {
+      const text = await sfxResponse.text();
+      return jsonError(text || "SFX generation failed", sfxResponse.status);
+    }
+
+    const bytes: Buffer = Buffer.from(await sfxResponse.arrayBuffer());
+    return new Response(new Uint8Array(bytes), {
+      status: 200,
+      headers: {
+        "Content-Type": "audio/mpeg",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  const durationBars = payload.duration_bars;
+  const suggestedBpm = getSuggestedBpm(payload);
+  const hasBarTiming =
+    durationBars !== undefined &&
+    durationBars > 0 &&
+    suggestedBpm !== undefined;
+
+  let requestLengthMs: number;
+  if (hasBarTiming) {
+    const extraBars = durationBars + OVER_GEN_BARS;
+    const extraMs = barDurationMs(extraBars, suggestedBpm);
+    const introMs = SKIP_INTRO_SEC * 1000;
+    requestLengthMs = Math.max(10_000, Math.ceil(extraMs + introMs));
+  } else {
+    requestLengthMs = payload.music_length_ms ?? 8_000;
+  }
+
+  const musicResponse = await client.generateMusic({
+    prompt: payload.prompt,
+    music_length_ms: requestLengthMs,
+    output_format: "pcm_44100",
+  });
+
+  if (!musicResponse.ok) {
+    const text = await musicResponse.text();
+    return jsonError(text || "Music generation failed", musicResponse.status);
+  }
+
+  const pcmSource: Buffer = Buffer.from(await musicResponse.arrayBuffer());
+  const expectedDurationSec = requestLengthMs / 1000;
+  const numChannels = detectChannels(
+    pcmSource.byteLength,
+    expectedDurationSec,
+    SAMPLE_RATE
+  );
+
+  let processedPcm: Buffer = pcmSource;
+
+  if (hasBarTiming) {
+    const targetFrames = barDurationFrames(durationBars, suggestedBpm);
+
+    processedPcm = extractMiddle(
+      processedPcm,
+      numChannels,
+      SAMPLE_RATE,
+      targetFrames,
+      SKIP_INTRO_SEC
+    );
+
+    processedPcm = trimToBarLength(
+      processedPcm,
+      numChannels,
+      SAMPLE_RATE,
+      durationBars,
+      suggestedBpm
+    );
+
+    if (!payload.one_shot) {
+      processedPcm = applyCrossfade(
+        processedPcm,
+        numChannels,
+        SAMPLE_RATE,
+        CROSSFADE_MS
+      );
+    }
+  }
+
+  const wavHeader = buildWavHeader(
+    processedPcm.byteLength,
+    numChannels,
+    SAMPLE_RATE
+  );
+  const wavBytes = Buffer.concat([wavHeader, processedPcm]);
+
+  return new Response(new Uint8Array(wavBytes), {
+    status: 200,
+    headers: {
+      "Content-Type": "audio/wav",
+      "Cache-Control": "no-store",
+    },
+  });
+}
