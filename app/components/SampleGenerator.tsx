@@ -11,7 +11,6 @@ type FormState = {
   bpm: string;
   oneShot: boolean;
   durationSeconds: string;
-  loop: boolean;
 };
 
 const INITIAL_STATE: FormState = {
@@ -21,7 +20,6 @@ const INITIAL_STATE: FormState = {
   bpm: "110",
   oneShot: false,
   durationSeconds: "2",
-  loop: false,
 };
 
 const SAMPLE_RATE = 44_100;
@@ -132,7 +130,6 @@ export default function SampleGenerator() {
       mode: "sfx" as const,
       prompt: form.prompt,
       duration_seconds: parsePositiveNumber(form.durationSeconds),
-      loop: form.loop,
     };
   }, [form, computedMusicLengthMs, bars, bpm]);
 
@@ -365,7 +362,8 @@ export default function SampleGenerator() {
                   <span className="text-foreground font-medium">
                     {computedMusicLengthMs}ms
                   </span>{" "}
-                  of PCM (16-bit S16LE, 44.1kHz)
+                  as MP3 (mp3_44100_128) → decode via ffmpeg → PCM (16-bit S16LE,
+                  44.1kHz stereo)
                 </p>
                 <p className="text-zinc-400 dark:text-zinc-500 mt-0.5">
                   {`   request = (${bars}+${OVER_GEN_BARS}) bars * 4 * (60/${bpm}) * 1000 + ${SKIP_INTRO_SEC}s intro`}
@@ -459,18 +457,7 @@ export default function SampleGenerator() {
           </>
         )}
 
-        {form.mode === "sfx" && (
-          <label className="inline-flex items-center gap-2 text-sm text-foreground">
-            <input
-              type="checkbox"
-              checked={form.loop}
-              onChange={(e) =>
-                setForm((p) => ({ ...p, loop: e.target.checked }))
-              }
-            />
-            Loop SFX
-          </label>
-        )}
+
 
         <button type="submit" disabled={isLoading} className={btnCls}>
           {isLoading ? "Generating..." : "Generate"}

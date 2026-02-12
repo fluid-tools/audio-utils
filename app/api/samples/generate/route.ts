@@ -2,7 +2,7 @@ import { ElevenLabsClient } from "@/lib/elevenlabs/client";
 import {
   applyCrossfade,
   buildWavHeader,
-  detectChannels,
+  decodeMp3ToPcm,
   extractMiddle,
   trimToBarLength,
 } from "@/lib/audio/pcm";
@@ -102,13 +102,13 @@ export async function POST(request: Request): Promise<Response> {
     const introMs = SKIP_INTRO_SEC * 1000;
     requestLengthMs = Math.max(10_000, Math.ceil(extraMs + introMs));
   } else {
-    requestLengthMs = payload.music_length_ms ?? 8_000;
+    requestLengthMs = Math.max(10_000, payload.music_length_ms ?? 10_000);
   }
 
   const musicResponse = await client.generateMusic({
     prompt: payload.prompt,
     music_length_ms: requestLengthMs,
-    output_format: "pcm_44100",
+    output_format: "mp3_44100_128",
   });
 
   if (!musicResponse.ok) {
@@ -116,13 +116,8 @@ export async function POST(request: Request): Promise<Response> {
     return jsonError(text || "Music generation failed", musicResponse.status);
   }
 
-  const pcmSource: Buffer = Buffer.from(await musicResponse.arrayBuffer());
-  const expectedDurationSec = requestLengthMs / 1000;
-  const numChannels = detectChannels(
-    pcmSource.byteLength,
-    expectedDurationSec,
-    SAMPLE_RATE
-  );
+  const mp3Buffer: Buffer = Buffer.from(await musicResponse.arrayBuffer());
+  const { pcm: pcmSource, numChannels } = decodeMp3ToPcm(mp3Buffer, SAMPLE_RATE);
 
   let processedPcm: Buffer = pcmSource;
 

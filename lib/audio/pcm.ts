@@ -111,28 +111,6 @@ export function trimToBarLength(
   return pcm;
 }
 
-export function detectChannels(
-  pcmByteLength: number,
-  expectedDurationSec: number,
-  sampleRate: number
-): number {
-  const expectedSamplesPerChannel = Math.round(expectedDurationSec * sampleRate);
-
-  if (expectedSamplesPerChannel <= 0) {
-    return 1;
-  }
-
-  const raw = pcmByteLength / (expectedSamplesPerChannel * BYTES_PER_SAMPLE);
-
-  if (!Number.isFinite(raw)) {
-    return 1;
-  }
-
-  const rounded = Math.round(raw);
-  if (rounded <= 1) return 1;
-  if (rounded >= 2) return 2;
-  return rounded;
-}
 
 export function parseWavPcm(wavBuffer: Buffer): {
   pcm: Buffer;
@@ -147,6 +125,13 @@ export function parseWavPcm(wavBuffer: Buffer): {
   const numChannels = wavBuffer.readUInt16LE(22);
   const sampleRate = wavBuffer.readUInt32LE(24);
 
+  const bitsPerSample = wavBuffer.readUInt16LE(34);
+  if (bitsPerSample !== 16) {
+    throw new Error(
+      `Unsupported bits per sample: ${bitsPerSample} (only 16-bit PCM supported)`
+    );
+  }
+
   let dataOffset = 36;
   while (dataOffset + 8 < wavBuffer.length) {
     const chunkId = wavBuffer.toString("ascii", dataOffset, dataOffset + 4);
@@ -158,7 +143,9 @@ export function parseWavPcm(wavBuffer: Buffer): {
         sampleRate,
       };
     }
-    dataOffset += 8 + chunkSize;
+    // RIFF spec: odd-size chunks are padded to even boundary
+    const paddedSize = chunkSize + (chunkSize % 2);
+    dataOffset += 8 + paddedSize;
   }
 
   throw new Error("Not a valid WAV file (missing data chunk)");
