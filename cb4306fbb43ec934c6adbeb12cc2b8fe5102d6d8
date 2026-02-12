@@ -1,0 +1,55 @@
+app/components/SampleGenerator.tsx
+  a81511a2e8f17a32 35
+  5d26176501df9dc8 530
+  3baead7dde036db5 16-23,88-90,164,174-202,215,554-570
+README.md
+  3baead7dde036db5 48-73
+app/api/samples/generate/route.ts
+  3baead7dde036db5 30-36,43-60,117-118,190-204,208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.2",
+  "base_commit_sha": "cb4306fbb43ec934c6adbeb12cc2b8fe5102d6d8",
+  "prompts": {
+    "3baead7dde036db5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019c526a-b08f-7801-a72a-05ce62b6764f",
+        "model": "gpt-5.3-codex"
+      },
+      "human_author": "arthtyagi <arthtyagi7@icloud.com>",
+      "messages": [],
+      "total_additions": 128,
+      "total_deletions": 7,
+      "accepted_lines": 128,
+      "overriden_lines": 0
+    },
+    "5d26176501df9dc8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "opencode-transcript-ses_3ad55c625ffe70ry9IFJWx8k0Y-1c09eeb2-6083-4eaa-b1b9-1a546f923c5f",
+        "model": "unknown"
+      },
+      "human_author": "arthtyagi <arthtyagi7@icloud.com>",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 2,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    },
+    "a81511a2e8f17a32": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "opencode-transcript-ses_3ad55c625ffe70ry9IFJWx8k0Y-b64fd2bf-9f6d-4178-8a0e-d4388ece2f7a",
+        "model": "unknown"
+      },
+      "human_author": "arthtyagi <arthtyagi7@icloud.com>",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 1,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    }
+  }
+}
