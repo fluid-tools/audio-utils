@@ -4,6 +4,8 @@ import {
   prepareLoopPcm,
 } from "@/lib/audio/pcm";
 
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
+
 function jsonError(message: string, status: number): Response {
   return Response.json({ error: message }, { status });
 }
@@ -11,6 +13,14 @@ function jsonError(message: string, status: number): Response {
 export const runtime = "nodejs";
 
 export async function POST(request: Request): Promise<Response> {
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
+  if (contentLength > MAX_UPLOAD_BYTES) {
+    return jsonError(
+      `Upload too large (${Math.round(contentLength / 1024 / 1024)}MB). Maximum is 50MB.`,
+      413
+    );
+  }
+
   let formData: FormData;
   try {
     formData = await request.formData();
@@ -21,6 +31,13 @@ export async function POST(request: Request): Promise<Response> {
   const file = formData.get("file");
   if (!(file instanceof Blob)) {
     return jsonError("file field is required", 400);
+  }
+
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return jsonError(
+      `File too large (${Math.round(file.size / 1024 / 1024)}MB). Maximum is 50MB.`,
+      413
+    );
   }
 
   const bpmStr = formData.get("bpm");

@@ -9,6 +9,7 @@ export interface GenerateMusicParams {
 export interface GenerateSoundEffectParams {
   prompt: string;
   duration_seconds?: number;
+  output_format?: string;
 }
 
 export interface ElevenLabsClientOptions {

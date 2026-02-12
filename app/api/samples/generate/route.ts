@@ -12,6 +12,7 @@ const SAMPLE_RATE = 44_100;
 const CROSSFADE_MS = 40;
 const OVER_GEN_BARS = 2;
 const SKIP_INTRO_SEC = 1.0;
+const MIN_MUSIC_LENGTH_MS = 3_000;
 
 type GenerateSampleRequest = {
   mode?: "music" | "sfx";
@@ -101,9 +102,9 @@ export async function POST(request: Request): Promise<Response> {
     const extraBars = durationBars + OVER_GEN_BARS;
     const extraMs = barDurationMs(extraBars, suggestedBpm);
     const introMs = SKIP_INTRO_SEC * 1000;
-    requestLengthMs = Math.max(10_000, Math.ceil(extraMs + introMs));
+    requestLengthMs = Math.max(MIN_MUSIC_LENGTH_MS, Math.ceil(extraMs + introMs));
   } else {
-    requestLengthMs = Math.max(10_000, payload.music_length_ms ?? 10_000);
+    requestLengthMs = Math.max(MIN_MUSIC_LENGTH_MS, payload.music_length_ms ?? MIN_MUSIC_LENGTH_MS);
   }
 
   const musicResponse = await client.generateMusic({
@@ -118,7 +119,16 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const mp3Buffer: Buffer = Buffer.from(await musicResponse.arrayBuffer());
-  const { pcm: pcmSource, numChannels } = decodeMp3ToPcm(mp3Buffer, SAMPLE_RATE);
+
+  let pcmSource: Buffer;
+  let numChannels: number;
+  try {
+    ({ pcm: pcmSource, numChannels } = decodeMp3ToPcm(mp3Buffer, SAMPLE_RATE));
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "MP3 decode failed";
+    return jsonError(message, 502);
+  }
 
   let processedPcm: Buffer = pcmSource;
 

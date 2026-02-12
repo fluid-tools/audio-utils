@@ -18,14 +18,15 @@ export class ElevenLabsClient {
   async generateMusic(params: GenerateMusicParams): Promise<Response> {
     const url = new URL(`${this.baseUrl}/music`);
 
+    if (params.output_format !== undefined) {
+      url.searchParams.set("output_format", params.output_format);
+    }
+
     const body: Record<string, unknown> = {
       prompt: params.prompt,
       music_length_ms: params.music_length_ms,
     };
 
-    if (params.output_format !== undefined) {
-      body.output_format = params.output_format;
-    }
     if (params.model_id !== undefined) {
       body.model_id = params.model_id;
     }
@@ -47,6 +48,11 @@ export class ElevenLabsClient {
 
   async generateSoundEffect(params: GenerateSoundEffectParams): Promise<Response> {
     const url = new URL(`${this.baseUrl}/sound-generation`);
+
+    if (params.output_format !== undefined) {
+      url.searchParams.set("output_format", params.output_format);
+    }
+
     const response = await fetch(url, {
       method: "POST",
       headers: {
