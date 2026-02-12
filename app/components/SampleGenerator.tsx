@@ -57,6 +57,10 @@ function computeFadeSamples(fadeMs: number): number {
   return Math.round((SAMPLE_RATE * fadeMs) / 1000);
 }
 
+function computePreCrossfadeSamples(targetSamples: number, fadeSamples: number): number {
+  return targetSamples + Math.max(0, fadeSamples);
+}
+
 const inputCls =
   "w-full rounded-md border border-zinc-300 dark:border-zinc-700 bg-transparent px-3 py-2 text-sm outline-none focus:border-zinc-500 dark:focus:border-zinc-400";
 const labelCls = "block text-sm font-medium text-foreground";
@@ -111,7 +115,7 @@ export default function SampleGenerator() {
   }, [hasBarTiming, bars, bpm]);
 
   const computedMusicLengthMs = useMemo(() => {
-    if (!hasBarTiming) return 8000;
+    if (!hasBarTiming) return MIN_MUSIC_LENGTH_MS;
     return Math.max(MIN_MUSIC_LENGTH_MS, overGenMs);
   }, [hasBarTiming, overGenMs]);
 
@@ -234,6 +238,22 @@ export default function SampleGenerator() {
   const pBpm = parsePositiveNumber(processBpm);
   const pFadeMs = parsePositiveNumber(processFadeMs) ?? 0;
   const hasProcessTiming = pBars !== undefined && pBpm !== undefined;
+  const generationTargetSamples = hasBarTiming
+    ? computeBarDurationSamples(bars, bpm)
+    : 0;
+  const generationFadeSamples = form.oneShot ? 0 : computeFadeSamples(CROSSFADE_MS);
+  const generationPreCrossfadeSamples = computePreCrossfadeSamples(
+    generationTargetSamples,
+    generationFadeSamples
+  );
+  const processTargetSamples = hasProcessTiming
+    ? computeBarDurationSamples(pBars, pBpm)
+    : 0;
+  const processFadeSamples = pFadeMs > 0 ? computeFadeSamples(pFadeMs) : 0;
+  const processPreCrossfadeSamples = computePreCrossfadeSamples(
+    processTargetSamples,
+    processFadeSamples
+  );
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col gap-6 px-4 py-10 sm:px-6">
@@ -388,25 +408,41 @@ export default function SampleGenerator() {
                   ({Math.round(SKIP_INTRO_SEC * SAMPLE_RATE).toLocaleString()}{" "}
                   frames), take next{" "}
                   <span className="text-foreground font-medium">
-                    {computeBarDurationSamples(bars, bpm).toLocaleString()}{" "}
+                    {generationPreCrossfadeSamples.toLocaleString()}{" "}
                     frames
                   </span>
                 </p>
                 <p className="text-zinc-400 dark:text-zinc-500 mt-0.5">
-                  {`   target = ${bars} * 4 * (60/${bpm}) * ${SAMPLE_RATE} = ${computeBarDurationSamples(bars, bpm)} frames = ${(computeBarDurationMs(bars, bpm) / 1000).toFixed(3)}s`}
+                  {`   target = ${bars} * 4 * (60/${bpm}) * ${SAMPLE_RATE} = ${generationTargetSamples} frames = ${(computeBarDurationMs(bars, bpm) / 1000).toFixed(3)}s`}
                 </p>
+                {!form.oneShot ? (
+                  <p className="text-zinc-400 dark:text-zinc-500">
+                    {`   extract = target + fade = ${generationTargetSamples} + ${generationFadeSamples} = ${generationPreCrossfadeSamples}`}
+                  </p>
+                ) : null}
 
                 {!form.oneShot ? (
                   <>
                     <p className="mt-2">
-                      3. Crossfade: fold last{" "}
+                      3. Reserve{" "}
+                      <span className="text-foreground font-medium">
+                        {generationPreCrossfadeSamples.toLocaleString()}{" "}
+                        frames
+                      </span>{" "}
+                      before crossfade so final loop length stays bar-accurate
+                    </p>
+                    <p className="text-zinc-400 dark:text-zinc-500 mt-0.5">
+                      {`   pre = target + fade = ${generationTargetSamples} + ${generationFadeSamples}`}
+                    </p>
+                    <p className="mt-2">
+                      4. Crossfade: fold last{" "}
                       <span className="text-foreground font-medium">
                         {CROSSFADE_MS}ms
                       </span>{" "}
-                      ({computeFadeSamples(CROSSFADE_MS)} frames) onto the head
+                      ({generationFadeSamples} frames) onto the head
                     </p>
                     <p className="text-zinc-400 dark:text-zinc-500 mt-0.5">
-                      {`   N = ${computeFadeSamples(CROSSFADE_MS)}, for i in [0..N):`}
+                      {`   N = ${generationFadeSamples}, for i in [0..N):`}
                     </p>
                     <p className="text-zinc-400 dark:text-zinc-500">
                       {"     t = i / (N-1)"}
@@ -418,10 +454,10 @@ export default function SampleGenerator() {
                       {"   at i=0: t=0, out = head*1 + tail*0  (pure head)"}
                     </p>
                     <p className="text-zinc-400 dark:text-zinc-500">
-                      {`   at i=${computeFadeSamples(CROSSFADE_MS) - 1}: t=1, out = head*0 + tail*1  (pure tail)`}
+                      {`   at i=${generationFadeSamples - 1}: t=1, out = head*0 + tail*1  (pure tail)`}
                     </p>
                     <p className="text-zinc-400 dark:text-zinc-500 mt-1">
-                      {`   final = ${computeBarDurationSamples(bars, bpm)} - ${computeFadeSamples(CROSSFADE_MS)} = ${(computeBarDurationSamples(bars, bpm) - computeFadeSamples(CROSSFADE_MS)).toLocaleString()} frames`}
+                      {`   final = ${generationPreCrossfadeSamples} - ${generationFadeSamples} = ${generationTargetSamples.toLocaleString()} frames`}
                     </p>
                   </>
                 ) : (
@@ -434,7 +470,7 @@ export default function SampleGenerator() {
                 )}
 
                 <p className="mt-2">
-                  4. Wrap in 44-byte WAV header, return{" "}
+                  {!form.oneShot ? "5." : "4."} Wrap in 44-byte WAV header, return{" "}
                   <span className="text-foreground font-medium">audio/wav</span>
                 </p>
               </div>
@@ -449,7 +485,7 @@ export default function SampleGenerator() {
                   Set both bars and BPM to enable bar-aligned trim + crossfade.
                 </p>
                 <p className="mt-1">
-                  Without them, ElevenLabs returns ~8s of audio, wrapped as WAV
+                  Without them, ElevenLabs returns ~10s of audio, wrapped as WAV
                   with no trimming or crossfade applied.
                 </p>
               </div>
@@ -560,7 +596,7 @@ export default function SampleGenerator() {
               2. Trim to{" "}
               <span className="text-foreground font-medium">
                 {pBars} bars * 4 beats * (60/{pBpm}) * {SAMPLE_RATE} ={" "}
-                {computeBarDurationSamples(pBars, pBpm).toLocaleString()}{" "}
+                {processTargetSamples.toLocaleString()}{" "}
                 samples
               </span>{" "}
               ={" "}
@@ -571,12 +607,12 @@ export default function SampleGenerator() {
             <p className="text-zinc-400 dark:text-zinc-500 mt-0.5">
               {"   truncate PCM buffer to "}
               {(
-                computeBarDurationSamples(pBars, pBpm) *
+                processTargetSamples *
                 BYTES_PER_SAMPLE
               ).toLocaleString()}{" "}
               bytes (mono) or{" "}
               {(
-                computeBarDurationSamples(pBars, pBpm) *
+                processTargetSamples *
                 BYTES_PER_SAMPLE *
                 2
               ).toLocaleString()}{" "}
@@ -585,14 +621,28 @@ export default function SampleGenerator() {
             {pFadeMs > 0 ? (
               <>
                 <p className="mt-1.5">
-                  3. Fold last{" "}
+                  3. Keep{" "}
+                  <span className="text-foreground font-medium">
+                    {processPreCrossfadeSamples.toLocaleString()}{" "}
+                    frames
+                  </span>{" "}
+                  before crossfade so the final file is still exactly{" "}
+                  <span className="text-foreground font-medium">
+                    {processTargetSamples.toLocaleString()} frames
+                  </span>
+                </p>
+                <p className="text-zinc-400 dark:text-zinc-500 mt-0.5">
+                  {`   pre = target + fade = ${processTargetSamples} + ${processFadeSamples}`}
+                </p>
+                <p className="mt-1.5">
+                  4. Fold last{" "}
                   <span className="text-foreground font-medium">
                     {pFadeMs}ms
                   </span>{" "}
-                  ({computeFadeSamples(pFadeMs)} frames) onto the head
+                  ({processFadeSamples} frames) onto the head
                 </p>
                 <p className="text-zinc-400 dark:text-zinc-500 mt-0.5">
-                  {`   N = ${computeFadeSamples(pFadeMs)}, for i in [0..N):`}
+                  {`   N = ${processFadeSamples}, for i in [0..N):`}
                 </p>
                 <p className="text-zinc-400 dark:text-zinc-500">
                   {"     t = i / (N-1)"}
@@ -604,7 +654,7 @@ export default function SampleGenerator() {
                   {"   i=0: pure head | i=N-1: pure tail"}
                 </p>
                 <p className="text-zinc-400 dark:text-zinc-500 mt-0.5">
-                  {`   final = ${computeBarDurationSamples(pBars, pBpm)} - ${computeFadeSamples(pFadeMs)} = ${(computeBarDurationSamples(pBars, pBpm) - computeFadeSamples(pFadeMs)).toLocaleString()} frames`}
+                  {`   final = ${processPreCrossfadeSamples} - ${processFadeSamples} = ${processTargetSamples.toLocaleString()} frames`}
                 </p>
               </>
             ) : (
@@ -616,7 +666,7 @@ export default function SampleGenerator() {
               </p>
             )}
             <p className="mt-1.5">
-              4. Re-wrap in WAV header and return
+              {pFadeMs > 0 ? "5." : "4."} Re-wrap in WAV header and return
             </p>
             <p className="mt-2 text-zinc-400 dark:text-zinc-500 border-t border-zinc-200 dark:border-zinc-700/50 pt-2">
               Play both on loop. The original will click/pop at the loop

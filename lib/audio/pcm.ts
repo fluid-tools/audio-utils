@@ -1,6 +1,53 @@
 import { execFileSync } from "node:child_process";
 
 const BYTES_PER_SAMPLE = 2;
+const BEATS_PER_BAR = 4;
+
+function bytesPerFrame(numChannels: number): number {
+  return numChannels * BYTES_PER_SAMPLE;
+}
+
+function totalFrames(pcm: Buffer, numChannels: number): number {
+  return Math.floor(pcm.length / bytesPerFrame(numChannels));
+}
+
+function applyCrossfadeFrames(
+  pcm: Buffer,
+  numChannels: number,
+  requestedFadeFrames: number
+): Buffer {
+  const frameWidth = bytesPerFrame(numChannels);
+  const frameCount = totalFrames(pcm, numChannels);
+  const fadeFrames = Math.min(requestedFadeFrames, Math.floor(frameCount / 2));
+
+  if (fadeFrames < 2 || frameCount <= fadeFrames) {
+    return pcm;
+  }
+
+  const outFrames = frameCount - fadeFrames;
+  const mixed = Buffer.from(pcm.subarray(0, outFrames * frameWidth));
+
+  for (let frame = 0; frame < fadeFrames; frame += 1) {
+    const t = frame / (fadeFrames - 1);
+    const startGain = Math.sqrt(1 - t);
+    const tailGain = Math.sqrt(t);
+
+    for (let channel = 0; channel < numChannels; channel += 1) {
+      const headOffset = (frame * numChannels + channel) * BYTES_PER_SAMPLE;
+      const tailFrame = frameCount - fadeFrames + frame;
+      const tailOffset = (tailFrame * numChannels + channel) * BYTES_PER_SAMPLE;
+
+      const headSample = pcm.readInt16LE(headOffset);
+      const tailSample = pcm.readInt16LE(tailOffset);
+      const blended = Math.round(headSample * startGain + tailSample * tailGain);
+      const clamped = Math.max(-32768, Math.min(32767, blended));
+
+      mixed.writeInt16LE(clamped, headOffset);
+    }
+  }
+
+  return mixed;
+}
 
 export function buildWavHeader(
   dataSize: number,
@@ -34,40 +81,8 @@ export function applyCrossfade(
   sampleRate: number,
   fadeMs: number
 ): Buffer {
-  const bytesPerFrame = numChannels * BYTES_PER_SAMPLE;
-  const totalFrames = Math.floor(pcm.length / bytesPerFrame);
-  const fadeFramesRaw = Math.round((sampleRate * fadeMs) / 1000);
-  const fadeFrames = Math.min(fadeFramesRaw, Math.floor(totalFrames / 2));
-
-  if (fadeFrames < 2 || totalFrames <= fadeFrames) {
-    return pcm;
-  }
-
-  const outFrames = totalFrames - fadeFrames;
-  const mixed = Buffer.from(pcm.subarray(0, outFrames * bytesPerFrame));
-
-  for (let frame = 0; frame < fadeFrames; frame += 1) {
-    const t = frame / (fadeFrames - 1);
-
-    const startGain = Math.sqrt(1 - t);
-    const tailGain = Math.sqrt(t);
-
-    for (let channel = 0; channel < numChannels; channel += 1) {
-      const headOffset = (frame * numChannels + channel) * BYTES_PER_SAMPLE;
-      const tailFrame = totalFrames - fadeFrames + frame;
-      const tailOffset = (tailFrame * numChannels + channel) * BYTES_PER_SAMPLE;
-
-      const headSample = pcm.readInt16LE(headOffset);
-      const tailSample = pcm.readInt16LE(tailOffset);
-
-      const blended = Math.round(headSample * startGain + tailSample * tailGain);
-      const clamped = Math.max(-32768, Math.min(32767, blended));
-
-      mixed.writeInt16LE(clamped, headOffset);
-    }
-  }
-
-  return mixed;
+  const fadeFrames = computeFadeFrameCount(fadeMs, sampleRate);
+  return applyCrossfadeFrames(pcm, numChannels, fadeFrames);
 }
 
 export function extractMiddle(
@@ -77,18 +92,68 @@ export function extractMiddle(
   targetFrames: number,
   skipSec: number
 ): Buffer {
-  const bytesPerFrame = numChannels * BYTES_PER_SAMPLE;
-  const totalFrames = Math.floor(pcm.length / bytesPerFrame);
+  const frameWidth = bytesPerFrame(numChannels);
+  const frameCount = totalFrames(pcm, numChannels);
   const skipFrames = Math.round(skipSec * sampleRate);
 
-  if (skipFrames + targetFrames > totalFrames) {
+  if (skipFrames + targetFrames > frameCount) {
     return pcm;
   }
 
-  const startByte = skipFrames * bytesPerFrame;
-  const endByte = startByte + targetFrames * bytesPerFrame;
+  const startByte = skipFrames * frameWidth;
+  const endByte = startByte + targetFrames * frameWidth;
 
   return Buffer.from(pcm.subarray(startByte, endByte));
+}
+
+export function computeBarFrameCount(
+  durationBars: number,
+  bpm: number,
+  sampleRate: number
+): number {
+  if (
+    !Number.isFinite(durationBars) ||
+    durationBars <= 0 ||
+    !Number.isFinite(bpm) ||
+    bpm <= 0 ||
+    !Number.isFinite(sampleRate) ||
+    sampleRate <= 0
+  ) {
+    return 0;
+  }
+
+  return Math.round(durationBars * BEATS_PER_BAR * (60 / bpm) * sampleRate);
+}
+
+export function computeFadeFrameCount(
+  fadeMs: number,
+  sampleRate: number
+): number {
+  if (
+    !Number.isFinite(fadeMs) ||
+    fadeMs <= 0 ||
+    !Number.isFinite(sampleRate) ||
+    sampleRate <= 0
+  ) {
+    return 0;
+  }
+
+  return Math.round((sampleRate * fadeMs) / 1000);
+}
+
+export function trimToFrameCount(
+  pcm: Buffer,
+  numChannels: number,
+  targetFrames: number
+): Buffer {
+  const safeTargetFrames = Math.max(0, Math.floor(targetFrames));
+  const targetByteLength = safeTargetFrames * bytesPerFrame(numChannels);
+
+  if (targetByteLength > 0 && targetByteLength < pcm.byteLength) {
+    return Buffer.from(pcm.subarray(0, targetByteLength));
+  }
+
+  return pcm;
 }
 
 export function trimToBarLength(
@@ -98,17 +163,60 @@ export function trimToBarLength(
   durationBars: number,
   bpm: number
 ): Buffer {
-  const targetSamplesPerChannel = Math.round(
-    durationBars * 4 * (60 / bpm) * sampleRate
-  );
-  const targetByteLength =
-    targetSamplesPerChannel * numChannels * BYTES_PER_SAMPLE;
+  const targetFrames = computeBarFrameCount(durationBars, bpm, sampleRate);
+  return trimToFrameCount(pcm, numChannels, targetFrames);
+}
 
-  if (targetByteLength > 0 && targetByteLength < pcm.byteLength) {
-    return Buffer.from(pcm.subarray(0, targetByteLength));
+export interface PrepareLoopPcmOptions {
+  numChannels: number;
+  sampleRate: number;
+  durationBars: number;
+  bpm: number;
+  crossfadeMs: number;
+  preserveBarLength?: boolean;
+}
+
+/**
+ * Prepare a loopable segment at bar length.
+ * - If crossfade is enabled and preserveBarLength=true, we take (bar + fade)
+ *   frames so the fold-down returns exactly one bar.
+ * - If crossfade is disabled (or too short), this is a straight trim to bar size.
+ */
+export function prepareLoopPcm(
+  pcm: Buffer,
+  options: PrepareLoopPcmOptions
+): Buffer {
+  const targetFrames = computeBarFrameCount(
+    options.durationBars,
+    options.bpm,
+    options.sampleRate
+  );
+  if (targetFrames <= 0) {
+    return pcm;
   }
 
-  return pcm;
+  const requestedFadeFrames = computeFadeFrameCount(
+    options.crossfadeMs,
+    options.sampleRate
+  );
+  if (requestedFadeFrames < 2) {
+    return trimToFrameCount(pcm, options.numChannels, targetFrames);
+  }
+
+  const preserveBarLength = options.preserveBarLength ?? true;
+  const preCrossfadeFrames = preserveBarLength
+    ? targetFrames + requestedFadeFrames
+    : targetFrames;
+
+  const trimmed = trimToFrameCount(pcm, options.numChannels, preCrossfadeFrames);
+  const faded = applyCrossfadeFrames(
+    trimmed,
+    options.numChannels,
+    requestedFadeFrames
+  );
+
+  // Idempotent when lengths already match. Keeps behavior stable on short inputs.
+  return trimToFrameCount(faded, options.numChannels, targetFrames);
 }
 
 

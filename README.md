@@ -1,36 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 11labs Audio Sample Generator
 
-## Getting Started
+Next.js app for:
+- generating music loops and SFX with ElevenLabs,
+- processing local WAVs through the same trim/crossfade loop pipeline,
+- A/B testing loop smoothness in-browser.
 
-First, run the development server:
+## Requirements
+
+- Node.js 20+
+- `ELEVENLABS_API_KEY` in `.env.local`
+- `ffmpeg` available on `PATH` (required for music mode MP3 -> PCM decode)
+
+## Run
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## API Routes
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- `POST /api/samples/generate`
+  - `mode: "music"`: calls ElevenLabs music API (`mp3_44100_128`), decodes MP3 to PCM, trims/processes, returns WAV.
+  - `mode: "sfx"`: calls ElevenLabs sound-generation API and returns MP3.
+- `POST /api/samples/process`
+  - accepts multipart WAV upload and runs local trim/crossfade loop processing.
 
-## Learn More
+## Loop Processing Design
 
-To learn more about Next.js, take a look at the following resources:
+All loop math is centralized in `lib/audio/pcm.ts`:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- `computeBarFrameCount`: target bar-aligned frame count.
+- `computeFadeFrameCount`: crossfade window size in frames.
+- `trimToFrameCount`: deterministic frame trimming.
+- `prepareLoopPcm`: single orchestration function used by both API routes.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+`prepareLoopPcm` behavior:
 
-## Deploy on Vercel
+1. Compute `targetFrames` from `(bars, bpm, sampleRate)`.
+2. If crossfade enabled, trim to `targetFrames + fadeFrames` (pre-crossfade window).
+3. Fold tail onto head with equal-power gains.
+4. Return exactly `targetFrames` when sufficient input exists.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+This prevents the old drift where each loop iteration was shorter by `fadeFrames`.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Local Checks
+
+```bash
+npm run lint
+npx tsc --noEmit
+npx next build --webpack
+```

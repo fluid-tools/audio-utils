@@ -1,8 +1,7 @@
 import {
-  applyCrossfade,
   buildWavHeader,
   parseWavPcm,
-  trimToBarLength,
+  prepareLoopPcm,
 } from "@/lib/audio/pcm";
 
 function jsonError(message: string, status: number): Response {
@@ -55,13 +54,14 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const { numChannels, sampleRate } = parsed;
-  let pcm = parsed.pcm;
-
-  pcm = trimToBarLength(pcm, numChannels, sampleRate, bars, bpm);
-
-  if (fadeMs > 0) {
-    pcm = applyCrossfade(pcm, numChannels, sampleRate, fadeMs);
-  }
+  const pcm = prepareLoopPcm(parsed.pcm, {
+    numChannels,
+    sampleRate,
+    durationBars: bars,
+    bpm,
+    crossfadeMs: fadeMs,
+    preserveBarLength: true,
+  });
 
   const header = buildWavHeader(pcm.byteLength, numChannels, sampleRate);
   const output = Buffer.concat([header, pcm]);

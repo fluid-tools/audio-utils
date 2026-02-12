@@ -1,10 +1,11 @@
 import { ElevenLabsClient } from "@/lib/elevenlabs/client";
 import {
-  applyCrossfade,
   buildWavHeader,
+  computeBarFrameCount,
+  computeFadeFrameCount,
   decodeMp3ToPcm,
   extractMiddle,
-  trimToBarLength,
+  prepareLoopPcm,
 } from "@/lib/audio/pcm";
 
 const SAMPLE_RATE = 44_100;
@@ -38,7 +39,7 @@ function barDurationMs(bars: number, bpm: number): number {
 }
 
 function barDurationFrames(bars: number, bpm: number): number {
-  return Math.round(bars * 4 * (60 / bpm) * SAMPLE_RATE);
+  return computeBarFrameCount(bars, bpm, SAMPLE_RATE);
 }
 
 function jsonError(message: string, status: number): Response {
@@ -123,31 +124,27 @@ export async function POST(request: Request): Promise<Response> {
 
   if (hasBarTiming) {
     const targetFrames = barDurationFrames(durationBars, suggestedBpm);
+    const crossfadeFrames = payload.one_shot
+      ? 0
+      : computeFadeFrameCount(CROSSFADE_MS, SAMPLE_RATE);
+    const extractFrames = targetFrames + crossfadeFrames;
 
     processedPcm = extractMiddle(
       processedPcm,
       numChannels,
       SAMPLE_RATE,
-      targetFrames,
+      extractFrames,
       SKIP_INTRO_SEC
     );
 
-    processedPcm = trimToBarLength(
-      processedPcm,
+    processedPcm = prepareLoopPcm(processedPcm, {
       numChannels,
-      SAMPLE_RATE,
+      sampleRate: SAMPLE_RATE,
       durationBars,
-      suggestedBpm
-    );
-
-    if (!payload.one_shot) {
-      processedPcm = applyCrossfade(
-        processedPcm,
-        numChannels,
-        SAMPLE_RATE,
-        CROSSFADE_MS
-      );
-    }
+      bpm: suggestedBpm,
+      crossfadeMs: payload.one_shot ? 0 : CROSSFADE_MS,
+      preserveBarLength: true,
+    });
   }
 
   const wavHeader = buildWavHeader(
